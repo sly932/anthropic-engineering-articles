@@ -1,0 +1,131 @@
+Writing effective tools for agents — with agents
+
+Published: Sep 11, 2025
+
+The Model Context Protocol (MCP) can empower LLM agents with potentially hundreds of tools to solve real-world tasks. But how do we make those tools maximally effective?
+
+In this post, we describe our most effective techniques for improving performance in a variety of agentic AI systems.
+
+We begin by covering how you can:
+- Build and test prototypes of your tools
+- Create and run comprehensive evaluations of your tools with agents
+- Collaborate with agents like Claude Code to automatically increase the performance of your tools
+
+We conclude with key principles for writing high-quality tools we've identified along the way:
+- Choosing the right tools to implement (and not to implement)
+- Namespacing tools to define clear boundaries in functionality
+- Returning meaningful context from tools back to agents
+- Optimizing tool responses for token efficiency
+- Prompt-engineering tool descriptions and specs
+
+What is a tool?
+
+In computing, deterministic systems produce the same output every time given identical inputs, while non-deterministic systems—like agents—can generate varied responses even with the same starting conditions.
+
+When we traditionally write software, we're establishing a contract between deterministic systems. For instance, a function call like getWeather("NYC") will always fetch the weather in New York City in the exact same manner every time it is called.
+
+Tools are a new kind of software which reflects a contract between deterministic systems and non-deterministic agents. When a user asks "Should I bring an umbrella today?," an agent might call the weather tool, answer from general knowledge, or even ask a clarifying question about location first. Occasionally, an agent might hallucinate or even fail to grasp how to use a tool.
+
+This means fundamentally rethinking our approach when writing software for agents: instead of writing tools and MCP servers the way we'd write functions and APIs for other developers or systems, we need to design them for agents.
+
+Our goal is to increase the surface area over which agents can be effective in solving a wide range of tasks by using tools to pursue a variety of successful strategies. Fortunately, in our experience, the tools that are most "ergonomic" for agents also end up being surprisingly intuitive to grasp as humans.
+
+How to write tools
+
+In this section, we describe how you can collaborate with agents both to write and to improve the tools you give them. Start by standing up a quick prototype of your tools and testing them locally. Next, run a comprehensive evaluation to measure subsequent changes. Working alongside agents, you can repeat the process of evaluating and improving your tools until your agents achieve strong performance on real-world tasks.
+
+Building a prototype
+
+It can be difficult to anticipate which tools agents will find ergonomic and which tools they won't without getting hands-on yourself. Start by standing up a quick prototype of your tools. If you're using Claude Code to write your tools (potentially in one-shot), it helps to give Claude documentation for any software libraries, APIs, or SDKs (including potentially the MCP SDK) your tools will rely on. LLM-friendly documentation can commonly be found in flat llms.txt files on official documentation sites.
+
+Wrapping your tools in a local MCP server or Desktop extension (DXT) will allow you to connect and test your tools in Claude Code or the Claude Desktop app.
+
+To connect your local MCP server to Claude Code, run claude mcp add <name> <command> [args...].
+
+To connect your local MCP server or DXT to the Claude Desktop app, navigate to Settings > Developer or Settings > Extensions, respectively.
+
+Tools can also be passed directly into Anthropic API calls for programmatic testing.
+
+Test the tools yourself to identify any rough edges. Collect feedback from your users to build an intuition around the use-cases and prompts you expect your tools to enable.
+
+Running an evaluation
+
+Next, you need to measure how well Claude uses your tools by running an evaluation. Start by generating lots of evaluation tasks, grounded in real world uses. We recommend collaborating with an agent to help analyze your results and determine how to improve your tools.
+
+Generating evaluation tasks
+
+With your early prototype, Claude Code can quickly explore your tools and create dozens of prompt and response pairs. Prompts should be inspired by real-world uses and be based on realistic data sources and services (for example, internal knowledge bases and microservices). We recommend you avoid overly simplistic or superficial "sandbox" environments that don't stress-test your tools with sufficient complexity. Strong evaluation tasks might require multiple tool calls—potentially dozens.
+
+Here are some examples of strong tasks:
+- Schedule a meeting with Jane next week to discuss our latest Acme Corp project. Attach the notes from our last project planning meeting and reserve a conference room.
+- Customer ID 9182 reported that they were charged three times for a single purchase attempt. Find all relevant log entries and determine if any other customers were affected by the same issue.
+- Customer Sarah Chen just submitted a cancellation request. Prepare a retention offer. Determine: (1) why they're leaving, (2) what retention offer would be most compelling, and (3) any risk factors we should be aware of before making an offer.
+
+And here are some weaker tasks:
+- Schedule a meeting with jane@acme.corp next week.
+- Search the payment logs for purchase_complete and customer_id=9182.
+- Find the cancellation request by Customer ID 45892.
+
+Each evaluation prompt should be paired with a verifiable response or outcome. Your verifier can be as simple as an exact string comparison between ground truth and sampled responses, or as advanced as enlisting Claude to judge the response. Avoid overly strict verifiers that reject correct responses due to spurious differences like formatting, punctuation, or valid alternative phrasings.
+
+For each prompt-response pair, you can optionally also specify the tools you expect an agent to call in solving the task, to measure whether or not agents are successful in grasping each tool's purpose during evaluation. However, because there might be multiple valid paths to solving tasks correctly, try to avoid overspecifying or overfitting to strategies.
+
+Running the evaluation
+
+We recommend running your evaluation programmatically with direct LLM API calls. Use simple agentic loops (while-loops wrapping alternating LLM API and tool calls): one loop for each evaluation task. Each evaluation agent should be given a single task prompt and your tools.
+
+In your evaluation agents' system prompts, we recommend instructing agents to output not just structured response blocks (for verification), but also reasoning and feedback blocks. Instructing agents to output these before tool call and response blocks may increase LLMs' effective intelligence by triggering chain-of-thought (CoT) behaviors.
+
+If you're running your evaluation with Claude, you can turn on interleaved thinking for similar functionality "off-the-shelf". This will help you probe why agents do or don't call certain tools and highlight specific areas of improvement in tool descriptions and specs.
+
+As well as top-level accuracy, we recommend collecting other metrics like the total runtime of individual tool calls and tasks, the total number of tool calls, the total token consumption, and tool errors. Tracking tool calls can help reveal common workflows that agents pursue and offer some opportunities for tools to consolidate.
+
+Working with agents to improve tools
+
+Once you have your evaluation set up and a baseline of performance, you can collaborate with an agent to iteratively improve your tools. When doing this, it's helpful to think of your tools as a product you're shipping to non-deterministic "users" (the agents), and the agent you're working with as a user researcher.
+
+This process typically involves:
+1. Analyzing evaluation failures to identify patterns
+2. Proposing specific improvements to tool descriptions, parameters, or implementations
+3. Implementing the changes
+4. Re-running the evaluation to measure improvement
+
+Our internal testing shows that this collaborative approach can significantly improve tool performance. For example, in our internal Slack tools, we saw a 25% improvement in task completion rates after one round of agent-assisted optimization.
+
+Key principles for effective tools
+
+Through our work building and optimizing tools, we've identified several key principles that consistently lead to better agent performance:
+
+Choose the right granularity
+- Tools should be focused on a single, clear purpose
+- Avoid overly broad tools that try to do too much
+- Consider breaking complex operations into multiple, smaller tools
+
+Namespace your tools
+- Use clear, consistent naming conventions
+- Group related tools under common prefixes
+- Make it obvious which tools work together
+
+Return meaningful context
+- Include relevant metadata and context in tool responses
+- Help agents understand what happened and what might come next
+- Provide suggestions for follow-up actions when appropriate
+
+Optimize for token efficiency
+- Be concise in tool descriptions and parameter documentation
+- Avoid unnecessary verbosity in tool responses
+- Consider the token cost of tool usage in your designs
+
+Prompt-engineer your tool specs
+- Tool descriptions are prompts - every word matters
+- Write descriptions from the agent's perspective
+- Include examples of when and how to use each tool
+- Specify edge cases and error conditions clearly
+
+Conclusion
+
+Writing effective tools for agents requires a shift in mindset from traditional software development. By treating tools as interfaces for non-deterministic agents rather than deterministic systems, collaborating with agents to iteratively improve them, and following key design principles, we can create tools that significantly enhance agent capabilities.
+
+The Model Context Protocol provides a foundation for giving agents access to hundreds of tools, but it's up to us to make those tools truly effective. By applying the techniques and principles outlined in this post, you can build tools that unlock new possibilities for what agents can accomplish.
+
+Remember: the most ergonomic tools for agents often turn out to be the most intuitive for humans too. Focus on clarity, simplicity, and meaningful feedback, and you'll create tools that work well for both.

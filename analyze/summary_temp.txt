@@ -1,0 +1,6 @@
+Anthropic has developed a "think" tool that significantly enhances Claude's performance in complex tool use scenarios. Unlike extended thinking which occurs before response generation, this tool allows Claude to pause and reason during conversations, particularly useful when processing external information from tool outputs. 
+
+Evaluations on τ-Bench demonstrated substantial improvements: in airline customer service scenarios, the tool achieved a 54% relative performance boost over baseline (0.570 vs 0.370 pass^1 score) when combined with optimized prompting. The tool also showed benefits in retail domains and contributed to state-of-the-art results on SWE-Bench.
+
+The "think" tool is most effective for sequential decision-making, policy-heavy environments, and tool output analysis. Implementation is straightforward, requiring minimal code but offering significant gains in consistency and reliability for complex multi-step tasks where mistakes are costly.
+

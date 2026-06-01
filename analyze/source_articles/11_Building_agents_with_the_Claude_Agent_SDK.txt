@@ -1,0 +1,141 @@
+标题: Building agents with the Claude Agent SDK
+日期: Sep 29, 2025
+URL: https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk
+字数: 1991
+
+内容:
+Last year, we shared lessons in building effective agents alongside our customers. Since then, we've released Claude Code, an agentic coding solution that we originally built to support developer productivity at Anthropic.
+
+Over the past several months, Claude Code has become far more than a coding tool. At Anthropic, we've been using it for deep research, video creation, and note-taking, among countless other non-coding applications. In fact, it has begun to power almost all of our major agent loops.
+
+In other words, the agent harness that powers Claude Code (the Claude Code SDK) can power many other types of agents, too. To reflect this broader vision, we're renaming the Claude Code SDK to the Claude Agent SDK.
+
+In this post, we'll highlight why we built the Claude Agent SDK, how to build your own agents with it, and share the best practices that have emerged from our team's own deployments.
+
+## Giving Claude a computer
+
+The key design principle behind Claude Code is that Claude needs the same tools that programmers use every day. It needs to be able to find appropriate files in a codebase, write and edit files, lint the code, run it, debug, edit, and sometimes take these actions iteratively until the code succeeds.
+
+We found that by giving Claude access to the user's computer (via the terminal), it had what it needed to write code like programmers do.
+
+But this has also made Claude in Claude Code effective at non-coding tasks. By giving it tools to run bash commands, edit files, create files and search files, Claude can read CSV files, search the web, build visualizations, interpret metrics, and do all sorts of other digital work – in short, create general-purpose agents with a computer. The key design principle behind the Claude Agent SDK is to give your agents a computer, allowing them to work like humans do.
+
+## Creating new types of agents
+
+We believe giving Claude a computer unlocks the ability to build agents that are more effective than before. For example, with our SDK, developers can build:
+
+• Finance agents: Build agents that can understand your portfolio and goals, as well as help you evaluate investments by accessing external APIs, storing data and running code to make calculations.
+
+• Personal assistant agents. Build agents that can help you book travel and manage your calendar, as well as schedule appointments, put together briefs, and more by connecting to your internal data sources and tracking context across applications.
+
+• Customer support agents: Build agents that can handle high ambiguity user requests, like customer service tickets, by collecting and reviewing user data, connecting to external APIs, messaging users back and escalating to humans when needed.
+
+• Deep research agents: Build agents that can conduct comprehensive research across large document collections by searching through file systems, analyzing and synthesizing information from multiple sources, cross-referencing data across files, and generating detailed reports.
+
+And much more. At its core, the SDK gives you the primitives to build agents for whatever workflow you're trying to automate.
+
+## Building your agent loop
+
+In Claude Code, Claude often operates in a specific feedback loop: gather context -> take action -> verify work -> repeat.
+
+This offers a useful way to think about other agents, and the capabilities they should be given. To illustrate this, we'll walk through the example of how we might build an email agent in the Claude Agent SDK.
+
+## Gather context
+
+When developing an agent, you want to give it more than just a prompt: it needs to be able to fetch and update its own context. Here's how features in the SDK can help.
+
+### Agentic search and the file system
+
+The file system represents information that could be pulled into the model's context.
+
+When Claude encounters large files, like logs or user-uploaded files, it will decide which way to load these into its context by using bash scripts like grep and tail. In essence, the folder and file structure of an agent becomes a form of context engineering.
+
+Our email agent might store previous conversations in a folder called 'Conversations'. This would allow it to search previous these for its context when asked about them.
+
+### Semantic search
+
+Semantic search is usually faster than agentic search, but less accurate, more difficult to maintain, and less transparent. It involves 'chunking' the relevant context, embedding these chunks as vectors, and then searching for concepts by querying those vectors. Given its limitations, we suggest starting with agentic search, and only adding semantic search if you need faster results or more variations.
+
+### Subagents
+
+Claude Agent SDK supports subagents by default. Subagents are useful for two main reasons. First, they enable parallelization: you can spin up multiple subagents to work on different tasks simultaneously. Second, they help manage context: subagents use their own isolated context windows, and only send relevant information back to the orchestrator, rather than their full context. This makes them ideal for tasks that require sifting through large amounts of information where most of it won't be useful.
+
+When designing our email agent, we might give it a 'search subagent' capability. The email agent could then spin off multiple search subagents in parallel—each running different queries against your email history—and have them return only the relevant excerpts rather than full email threads.
+
+### Compaction
+
+When agents are running for long periods of time, context maintenance becomes critical. The Claude Agent SDK's compact feature automatically summarizes previous messages when the context limit approaches, so your agent won't run out of context. This is built on Claude Code's compact slash command.
+
+## Take action
+
+Once you've gathered context, you'll want to give your agent flexible ways of taking action.
+
+### Tools
+
+Tools are the primary building blocks of execution for your agent. Tools are prominent in Claude's context window, making them the primary actions Claude will consider when deciding how to complete a task. This means you should be conscious about how you design your tools to maximize context efficiency. You can see more best practices in our blog post, Writing effective tools for agents – with agents.
+
+As such, your tools should be primary actions you want your agent to take. Learn how to make custom tools in the Claude Agent SDK.
+
+For our email agent, we might define tools like "fetchInbox" or "searchEmails" as the agent's primary, most frequent actions.
+
+### Bash & scripts
+
+Bash is useful as a general-purpose tool to allow the agent to do flexible work using a computer.
+
+In our email agent, the user might have important information stored in their attachments. Claude could write code to download the PDF, convert it to text, and search across it to find useful information by calling, as depicted below:
+
+### Code generation
+
+The Claude Agent SDK excels at code generation—and for good reason. Code is precise, composable, and infinitely reusable, making it an ideal output for agents that need to perform complex operations reliably.
+
+When building agents, consider: which tasks would benefit from being expressed as code? Often, the answer unlocks significant capabilities.
+
+For example, our recent launch of file creation in Claude.AI relies entirely on code generation. Claude writes Python scripts to create Excel spreadsheets, PowerPoint presentations, and Word documents, ensuring consistent formatting and complex functionality that would be difficult to achieve any other way.
+
+In our email agent, we might want to allow users to create rules for inbound emails. To achieve this, the agent could generate Python code that evaluates emails against these rules and takes appropriate action.
+
+## Verify work
+
+The third step in the agent loop is verification. This is crucial for building reliable agents.
+
+### Running tests
+
+Claude can and should run tests to verify its work. This applies not only to code, but to any work product. For example, our email agent could write tests to verify that email rules work correctly before deploying them.
+
+### Human oversight
+
+Human oversight is essential for certain high-stakes decisions. The SDK includes built-in permission prompts that can require human approval before taking certain actions. This is particularly important for applications involving sensitive data or critical operations.
+
+## Agent SDK best practices
+
+Based on our experience building and deploying agents at Anthropic, here are some best practices we recommend:
+
+### Start small and iterate
+
+Begin with simple, focused agents that solve specific problems. Gradually increase complexity as you understand the patterns that work. This approach helps you avoid over-engineering and ensures your agent remains maintainable.
+
+### Design good tools
+
+Your tools should be atomic operations that do one thing well. They should have clear names and well-documented parameters. Good tools make it easier for Claude to understand what actions are available and when to use them.
+
+### Use structured data
+
+When possible, use structured data formats like JSON for agent inputs and outputs. This makes it easier to validate data and ensures consistency across different parts of your system.
+
+### Implement proper error handling
+
+Build robust error handling into your agents. They should be able to recover from failures gracefully and provide meaningful error messages.
+
+### Monitor and log
+
+Implement comprehensive monitoring and logging to understand how your agents are performing and where they might be failing.
+
+## What's next
+
+We're excited to see what you'll build with the Claude Agent SDK. The SDK is available in both TypeScript and Python, with comprehensive documentation and examples to help you get started.
+
+We're continuing to improve the SDK based on feedback from our own usage and from developers like you. Upcoming features include enhanced subagent capabilities, improved context management, and new integrations with popular tools and services.
+
+To learn more and start building, visit the Claude Agent SDK documentation.
+
+We look forward to seeing the innovative agents you'll create!

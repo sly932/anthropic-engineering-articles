@@ -1,0 +1,60 @@
+标题: An update on recent Claude Code quality reports
+日期: Apr 23, 2026
+URL: https://www.anthropic.com/engineering/april-23-postmortem
+字数: 约1500词
+
+内容:
+
+We traced recent reports of Claude Code quality issues to three separate changes. Here's what happened and what we're changing.
+
+Over the past month, we've been looking into reports that Claude's responses have worsened for some users. We've traced these reports to three separate changes that affected Claude Code, the Claude Agent SDK, and Claude Cowork. The API was not impacted.
+
+All three issues have now been resolved as of April 20 (v2.1.116).
+
+After investigation, we identified three different issues:
+
+1. On March 4, we changed Claude Code's default reasoning effort from high to medium to reduce the very long latency some users were seeing. This was the wrong tradeoff. We reverted this change on April 7. This impacted Sonnet 4.6 and Opus 4.6.
+
+2. On March 26, we shipped a change to clear Claude's older thinking from sessions that had been idle for over an hour. A bug caused this to keep happening every turn for the rest of the session instead of just once, which made Claude seem forgetful and repetitive. We fixed it on April 10. This affected Sonnet 4.6 and Opus 4.6.
+
+3. On April 16, we added a system prompt instruction to reduce verbosity. In combination with other prompt changes, it hurt coding quality and was reverted on April 20. This impacted Sonnet 4.6, Opus 4.6, and Opus 4.7.
+
+Because each change affected a different slice of traffic on a different schedule, the aggregate effect looked like broad, inconsistent degradation.
+
+--- Issue 1: A change to Claude Code's default reasoning effort ---
+
+When we released Opus 4.6 in Claude Code in February, we set the default reasoning effort to high. Soon after, users reported that Opus 4.6 in high effort mode would occasionally think for too long, causing the UI to appear frozen.
+
+Effort levels are how Claude Code lets users set the tradeoff between more thinking versus lower latency and fewer usage limit hits. In our internal evals, medium effort achieved slightly lower intelligence with significantly less latency for the majority of tasks.
+
+After hearing feedback from more customers, we reversed this decision on April 7. All users now default to xhigh effort for Opus 4.7, and high effort for all other models.
+
+--- Issue 2: A caching optimization that dropped prior reasoning ---
+
+On March 26, we shipped what was meant to be an efficiency improvement. The design should have been simple: if a session has been idle for more than an hour, we could reduce users' cost of resuming that session by clearing old thinking sections. We used the clear_thinking_20251015 API header along with keep:1.
+
+The implementation had a bug. Instead of clearing thinking history once, it cleared it on every turn for the rest of the session. After a session crossed the idle threshold once, each request for the rest of that process told the API to keep only the most recent block of reasoning and discard everything before it. Claude would continue executing, but increasingly without memory of why it had chosen to do what it was doing. This surfaced as the forgetfulness, repetition, and odd tool choices people reported.
+
+This bug was at the intersection of Claude Code's context management, the Anthropic API, and extended thinking. The changes made it past multiple human and automated code reviews, unit tests, end-to-end tests, automated verification, and dogfooding. It took us over a week to discover and confirm the root cause.
+
+As part of the investigation, we back-tested Code Review against the offending pull requests using Opus 4.7. Opus 4.7 found the bug, while Opus 4.6 did not. We fixed this bug on April 10 in v2.1.101.
+
+--- Issue 3: A system prompt change to reduce verbosity ---
+
+Claude Opus 4.7 tends to be quite verbose, which makes it smarter on hard problems, but produces more output tokens. A few weeks before releasing Opus 4.7, we added this to the system prompt:
+
+"Length limits: keep text between tool calls to 25 words or fewer. Keep final responses to 100 words or fewer unless the task requires more detail."
+
+After multiple weeks of internal testing and no regressions in the evaluations we ran, we felt confident about the change and shipped it alongside Opus 4.7 on April 16.
+
+As part of this investigation, we ran more ablations using a broader set of evaluations. One showed a 3% drop for both Opus 4.6 and 4.7. We immediately reverted the prompt as part of the April 20 release.
+
+--- Going forward ---
+
+We are going to do several things differently:
+- Ensure a larger share of internal staff use the exact public build of Claude Code
+- Make improvements to our Code Review tool
+- Add tighter controls on system prompt changes: run a broad suite of per-model evals for every system prompt change, continuing ablations to understand the impact of each line
+- For any change that could trade off against intelligence, add soak periods, a broader eval suite, and gradual rollouts
+
+Finally, we'd like to thank our users: those who used the feedback command or posted specific, reproducible examples online are the ones who ultimately allowed us to identify and fix these problems. Today we are resetting usage limits for all subscribers.

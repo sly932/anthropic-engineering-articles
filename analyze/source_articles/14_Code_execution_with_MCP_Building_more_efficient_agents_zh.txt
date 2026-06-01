@@ -1,0 +1,257 @@
+使用MCP进行代码执行：构建更高效的智能体
+原文链接：https://www.anthropic.com/engineering/code-execution-with-mcp
+发布日期：2025年11月4日
+
+[模型上下文协议（MCP）](https://modelcontextprotocol.io/)是连接AI智能体与外部系统的开放标准。传统上，将智能体连接到工具和数据需要为每个配对进行自定义集成，这造成了碎片化和重复的工作，使得扩展真正互联的系统变得困难。MCP提供了一个通用协议——开发者在他们的智能体中实现一次MCP，就能解锁整个集成生态系统。
+
+自2024年11月推出MCP以来，采用速度很快：社区已经构建了数千个[MCP服务器](https://github.com/modelcontextprotocol/servers)，所有主要编程语言都有可用的[SDK](https://modelcontextprotocol.io/docs/sdk)，行业已经采用MCP作为连接智能体与工具和数据的实际标准。
+
+如今，开发者通常构建能够访问跨数十个MCP服务器的数百或数千个工具的智能体。然而，随着连接工具数量的增长，预先加载所有工具定义并通过上下文窗口传递中间结果会减慢智能体速度并增加成本。
+
+在这篇博客中，我们将探讨代码执行如何使智能体能够更高效地与MCP服务器交互，在使用更少令牌的同时处理更多工具。
+
+## **工具的过度令牌消耗使智能体效率降低**
+
+随着MCP使用的扩展，有两种常见模式会增加智能体成本和延迟：
+
+1. 工具定义过载上下文窗口；
+2. 中间工具结果消耗额外的令牌。
+
+### **1. 工具定义过载上下文窗口**
+
+大多数MCP客户端预先将所有工具定义直接加载到上下文中，使用直接工具调用语法将它们暴露给模型。这些工具定义可能看起来像：
+
+```
+gdrive.getDocument
+     描述：从Google Drive检索文档
+     参数：
+                documentId（必需，字符串）：要检索的文档ID
+                fields（可选，字符串）：要返回的特定字段
+     返回：包含标题、正文内容、元数据、权限等的文档对象
+```
+
+```
+salesforce.updateRecord
+    描述：更新Salesforce中的记录
+    参数：
+               objectType（必需，字符串）：Salesforce对象类型（潜在客户、联系人、账户等）
+               recordId（必需，字符串）：要更新的记录ID
+               data（必需，对象）：要更新及其新值的字段
+     返回：带确认的更新记录对象
+```
+
+工具描述占用更多上下文窗口空间，增加响应时间和成本。在智能体连接到数千个工具的情况下，它们需要在处理请求之前处理数十万个令牌。
+
+### **2. 中间工具结果消耗额外的令牌**
+
+大多数MCP客户端允许模型直接调用MCP工具。例如，您可能会要求您的智能体："从Google Drive下载我的会议记录并将其附加到Salesforce潜在客户。"
+
+模型将进行如下调用：
+
+```
+工具调用：gdrive.getDocument(documentId: "abc123")
+        → 返回"讨论了第四季度目标...\n[完整的记录文本]"
+           （加载到模型上下文中）
+
+工具调用：salesforce.updateRecord(
+			objectType: "SalesMeeting",
+			recordId: "00Q5f000001abcXYZ",
+  			data: { "Notes": "讨论了第四季度目标...\n[完整的记录文本写出]" }
+		)
+		（模型需要再次将整个记录写入上下文）
+```
+
+每个中间结果都必须通过模型。在此示例中，完整的调用记录流经两次。对于一个2小时的销售会议，这可能意味着额外处理50,000个令牌。更大的文档可能会超过上下文窗口限制，破坏工作流程。
+
+对于大型文档或复杂数据结构，模型在工具调用之间复制数据时更容易出错。
+
+![显示MCP客户端如何与MCP服务器和LLM工作的图像。](/_next/image?url=https%3A%2F%2Fwww-cdn.anthropic.com%2Fimages%2F4zrzovbb%2Fwebsite%2F9ecf165020005c09a22a9472cee6309555485619-1920x1080.png&w=3840&q=75)
+
+MCP客户端将工具定义加载到模型的上下文窗口中，并编排一个消息循环，其中每个工具调用和结果在操作之间通过模型传递。
+
+## **使用MCP进行代码执行提高了上下文效率**
+
+随着代码执行环境在智能体中变得越来越普遍，一个解决方案是将MCP服务器呈现为代码API而不是直接工具调用。然后智能体可以编写代码与MCP服务器交互。这种方法解决了两个挑战：智能体可以只加载它们需要的工具，并在执行环境中处理数据，然后再将结果传递给模型。
+
+有几种方法可以做到这一点。一种方法是为所有连接的MCP服务器的可用工具生成一个文件树。这是一个使用TypeScript的实现：
+
+```
+servers
+├── google-drive
+│   ├── getDocument.ts
+│   ├── ...（其他工具）
+│   └── index.ts
+├── salesforce
+│   ├── updateRecord.ts
+│   ├── ...（其他工具）
+│   └── index.ts
+└── ...（其他服务器）
+```
+
+然后每个工具对应一个文件，类似这样：
+
+```
+// ./servers/google-drive/getDocument.ts
+import { callMCPTool } from "../../../client.js";
+
+interface GetDocumentInput {
+  documentId: string;
+}
+
+interface GetDocumentResponse {
+  content: string;
+}
+
+/* 从Google Drive读取文档 */
+export async function getDocument(input: GetDocumentInput): Promise<GetDocumentResponse> {
+  return callMCPTool<GetDocumentResponse>('google_drive__get_document', input);
+}
+```
+
+我们上面的Google Drive到Salesforce示例变成了代码：
+
+```
+// 从Google Docs读取记录并添加到Salesforce潜在客户
+import * as gdrive from './servers/google-drive';
+import * as salesforce from './servers/salesforce';
+
+const transcript = (await gdrive.getDocument({ documentId: 'abc123' })).content;
+await salesforce.updateRecord({
+  objectType: 'SalesMeeting',
+  recordId: '00Q5f000001abcXYZ',
+  data: { Notes: transcript }
+});
+```
+
+智能体通过探索文件系统来发现工具：列出`./servers/`目录以查找可用的服务器（如`google-drive`和`salesforce`），然后读取它需要的特定工具文件（如`getDocument.ts`和`updateRecord.ts`）以了解每个工具的接口。这让智能体只加载当前任务需要的定义。这将令牌使用从150,000个令牌减少到2,000个令牌——节省了98.7%的时间和成本**。**
+
+Cloudflare[发布了类似的发现](https://blog.cloudflare.com/code-mode/)，将使用MCP的代码执行称为"代码模式"。核心见解是相同的：LLM擅长编写代码，开发者应该利用这一优势来构建与MCP服务器更高效交互的智能体。
+
+## **使用MCP进行代码执行的好处**
+
+使用MCP进行代码执行使智能体能够通过按需加载工具、在数据到达模型之前过滤数据以及单步执行复杂逻辑来更有效地使用上下文。使用这种方法还有安全和状态管理的好处。
+
+### 渐进式披露
+
+模型擅长导航文件系统。将工具作为文件系统上的代码呈现，允许模型按需读取工具定义，而不是预先读取所有定义。
+
+或者，可以向服务器添加`search_tools`工具以查找相关定义。例如，在使用上述假设的Salesforce服务器时，智能体搜索"salesforce"并仅加载当前任务需要的那些工具。在`search_tools`工具中包含一个细节级别参数，允许智能体选择所需的细节级别（如仅名称、名称和描述或带有模式的完整定义）也有助于智能体节省上下文并高效查找工具。
+
+### 上下文高效的工具结果
+
+在处理大型数据集时，智能体可以在返回之前在代码中过滤和转换结果。考虑获取一个10,000行的电子表格：
+
+```
+// 不使用代码执行 - 所有行都流经上下文
+工具调用：gdrive.getSheet(sheetId: 'abc123')
+        → 在上下文中返回10,000行以手动过滤
+
+// 使用代码执行 - 在执行环境中过滤
+const allRows = await gdrive.getSheet({ sheetId: 'abc123' });
+const pendingOrders = allRows.filter(row =>
+  row["Status"] === 'pending'
+);
+console.log(`Found ${pendingOrders.length} pending orders`);
+console.log(pendingOrders.slice(0, 5)); // 仅记录前5行用于审查
+```
+
+智能体看到5行而不是10,000行。类似的模式适用于聚合、跨多个数据源的连接或提取特定字段——所有这些都不会膨胀上下文窗口。
+
+#### **更强大且上下文高效的控制流**
+
+循环、条件语句和错误处理可以使用熟悉的代码模式完成，而不是链接单独的工具调用。例如，如果您需要在Slack中接收部署通知，智能体可以编写：
+
+```
+let found = false;
+while (!found) {
+  const messages = await slack.getChannelHistory({ channel: 'C123456' });
+  found = messages.some(m => m.text.includes('deployment complete'));
+  if (!found) await new Promise(r => setTimeout(r, 5000));
+}
+console.log('Deployment notification received');
+```
+
+这种方法比通过智能体循环在MCP工具调用和睡眠命令之间交替更高效。
+
+此外，能够写出被执行的条件树也节省了"首个令牌时间"延迟：而不是等待模型评估if语句，智能体可以让代码执行环境这样做。
+
+### 保护隐私的操作
+
+当智能体使用MCP进行代码执行时，中间结果默认保留在执行环境中。这样，智能体只看到您明确记录或返回的内容，意味着您不希望与模型共享的数据可以在您的工作流中流动，而无需进入模型的上下文。
+
+对于更敏感的工作负载，智能体框架可以自动标记化敏感数据。例如，假设您需要将客户联系详细信息从电子表格导入Salesforce。智能体编写：
+
+```
+const sheet = await gdrive.getSheet({ sheetId: 'abc123' });
+for (const row of sheet.rows) {
+  await salesforce.updateRecord({
+    objectType: 'Lead',
+    recordId: row.salesforceId,
+    data: {
+      Email: row.email,
+      Phone: row.phone,
+      Name: row.name
+    }
+  });
+}
+console.log(`Updated ${sheet.rows.length} leads`);
+```
+
+MCP客户端在数据到达模型之前拦截数据并标记化PII：
+
+```
+// 如果智能体记录sheet.rows会看到的内容：
+[
+  { salesforceId: '00Q...', email: '[EMAIL_1]', phone: '[PHONE_1]', name: '[NAME_1]' },
+  { salesforceId: '00Q...', email: '[EMAIL_2]', phone: '[PHONE_2]', name: '[NAME_2]' },
+  ...
+]
+```
+
+然后，当数据在另一个MCP工具调用中共享时，它通过MCP客户端中的查找取消标记化。真实的电子邮件地址、电话号码和姓名从Google Sheets流向Salesforce，但从不通过模型。这可以防止智能体意外记录或处理敏感数据。您也可以使用此来定义确定性的安全规则，选择数据可以从哪里流入和流出。
+
+### 状态持久化和技能
+
+具有文件系统访问权限的代码执行允许智能体在操作之间保持状态。智能体可以将中间结果写入文件，使它们能够恢复工作并跟踪进度：
+
+```
+const leads = await salesforce.query({
+  query: 'SELECT Id, Email FROM Lead LIMIT 1000'
+});
+const csvData = leads.map(l => `${l.Id},${l.Email}`).join('\n');
+await fs.writeFile('./workspace/leads.csv', csvData);
+
+// 稍后的执行从中断处继续
+const saved = await fs.readFile('./workspace/leads.csv', 'utf-8');
+```
+
+智能体还可以将自己的代码持久化为可重用的函数。一旦智能体为任务开发了工作代码，它就可以保存该实现以供将来使用：
+
+```
+// 在 ./skills/save-sheet-as-csv.ts
+import * as gdrive from './servers/google-drive';
+export async function saveSheetAsCsv(sheetId: string) {
+  const data = await gdrive.getSheet({ sheetId });
+  const csv = data.map(row => row.join(',')).join('\n');
+  await fs.writeFile(`./workspace/sheet-${sheetId}.csv`, csv);
+  return `./workspace/sheet-${sheetId}.csv`;
+}
+
+// 稍后，在任何智能体执行中：
+import { saveSheetAsCsv } from './skills/save-sheet-as-csv';
+const csvPath = await saveSheetAsCsv('abc123');
+```
+
+这与[技能](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview)概念密切相关，技能是可重用指令、脚本和资源的文件夹，供模型在专门任务上提高性能。向这些保存的函数添加SKILL.md文件创建了一个结构化技能，模型可以引用和使用。随着时间的推移，这允许您的智能体构建更高级别能力的工具箱，进化最有效工作所需的脚手架。
+
+请注意，代码执行引入了自己的复杂性。运行智能体生成的代码需要一个安全的执行环境，具有适当的[沙盒](https://www.anthropic.com/engineering/claude-code-sandboxing)、资源限制和监控。这些基础设施要求增加了直接工具调用避免的操作开销和安全考虑。代码执行的好处——减少令牌成本、降低延迟和改进工具组合——应该与这些实现成本相权衡。
+
+## **总结**
+
+MCP为智能体连接到许多工具和系统提供了基础协议。然而，一旦连接了太多服务器，工具定义和结果可能会消耗过多的令牌，降低智能体效率。
+
+尽管这里的许多问题都感觉很新颖——上下文管理、工具组合、状态持久化——它们在软件工程中都有已知的解决方案。代码执行将这些已建立的模式应用于智能体，让它们使用熟悉的编程构造与MCP服务器更高效地交互。如果您实现这种方法，我们鼓励您与[MCP社区](https://modelcontextprotocol.io/community/communication)分享您的发现。
+
+### 致谢
+
+*本文由Adam Jones和Conor Kelly撰写。感谢Jeremy Fox、Jerome Swannack、Stuart Ritchie、Molly Vorwerck、Matt Samuels和Maggie Vo对本文草稿的反馈。*

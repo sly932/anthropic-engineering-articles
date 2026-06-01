@@ -1,0 +1,77 @@
+标题: Harness design for long-running application development
+日期: Mar 24, 2026
+URL: https://www.anthropic.com/engineering/harness-design-long-running-apps
+字数: 约2500词
+
+内容:
+
+Harness design is key to performance at the frontier of agentic coding. Here's how we pushed Claude further in frontend design and long-running autonomous software engineering.
+
+Written by Prithvi Rajasekaran, a member of our Labs team.
+
+Over the past several months I've been working on two interconnected problems: getting Claude to produce high-quality frontend designs, and getting it to build complete applications without human intervention. This work originated with earlier efforts on our frontend design skill and long-running coding agent harness, where my colleagues and I were able to improve Claude's performance well above baseline through prompt engineering and harness design---but both eventually hit ceilings.
+
+To break through, I sought out novel AI engineering approaches that held across two quite different domains, one defined by subjective taste, the other by verifiable correctness and usability. Taking inspiration from Generative Adversarial Networks (GANs), I designed a multi-agent structure with a generator and evaluator agent. Building an evaluator that graded outputs reliably---and with taste---meant first developing a set of criteria that could turn subjective judgments like "is this design good?" into concrete, gradable terms.
+
+--- Why naive implementations fall short ---
+
+We've previously shown that harness design has a substantial impact on the effectiveness of long running agentic coding. In an earlier experiment, we used an initializer agent to decompose a product spec into a task list, and a coding agent that implemented the tasks one feature at a time before handing off artifacts to carry context across sessions.
+
+But some problems remained persistent. For more complex tasks, the agent still tends to go off the rails over time. Two common failure modes:
+
+First is that models tend to lose coherence on lengthy tasks as the context window fills. Some models also exhibit "context anxiety," in which they begin wrapping up work prematurely as they approach what they believe is their context limit. Context resets---clearing the context window entirely and starting a fresh agent, combined with a structured handoff---addresses both these issues.
+
+This differs from compaction, where earlier parts of the conversation are summarized in place so the same agent can keep going on a shortened history. While compaction preserves continuity, it doesn't give the agent a clean slate, which means context anxiety can still persist. In our earlier testing, we found Claude Sonnet 4.5 exhibited context anxiety strongly enough that compaction alone wasn't sufficient.
+
+A second issue is self-evaluation. When asked to evaluate work they've produced, agents tend to respond by confidently praising the work---even when, to a human observer, the quality is obviously mediocre. Separating the agent doing the work from the agent judging it proves to be a strong lever to address this issue.
+
+--- Frontend design: making subjective quality gradable ---
+
+I started by experimenting on frontend design, where the self-evaluation issue was most visible. Absent any intervention, Claude normally gravitates toward safe, predictable layouts that are technically functional but visually unremarkable.
+
+Two insights shaped the harness I built for frontend design:
+1. While aesthetics can't be fully reduced to a score, they can be improved with grading criteria that encode design principles and preferences.
+2. By separating frontend generation from frontend grading, we can create a feedback loop that drives the generator toward stronger outputs.
+
+I wrote four grading criteria given to both the generator and evaluator agents:
+
+- Design quality: Does the design feel like a coherent whole rather than a collection of parts? Strong work means the colors, typography, layout, imagery, and other details combine to create a distinct mood and identity.
+- Originality: Is there evidence of custom decisions, or is this template layouts, library defaults, and AI-generated patterns? Unmodified stock components fail here.
+- Craft: Technical execution: typography hierarchy, spacing consistency, color harmony, contrast ratios. This is a competence check.
+- Functionality: Usability independent of aesthetics. Can users understand what the interface does?
+
+I emphasized design quality and originality over craft and functionality. Claude already scored well on craft and functionality by default. The criteria explicitly penalized highly generic "AI slop" patterns.
+
+I calibrated the evaluator using few-shot examples with detailed score breakdowns. I built the loop on the Claude Agent SDK. A generator agent created an HTML/CSS/JS frontend based on a user prompt. I gave the evaluator the Playwright MCP, which let it interact with the live page directly before scoring each criterion and writing a detailed critique. That feedback flowed back to the generator as input for the next iteration. I ran 5 to 15 iterations per generation.
+
+In one notable example, I prompted the model to create a website for a Dutch art museum. By the ninth iteration, it had produced a clean, dark-themed landing page. Then, on the tenth cycle, it scrapped the approach entirely and reimagined the site as a spatial experience: a 3D room with a checkered floor rendered in CSS perspective, artwork hung on the walls in free-form positions, and doorway-based navigation between gallery rooms instead of scroll or click.
+
+--- Scaling to full-stack coding ---
+
+With these findings in hand, I applied this GAN-inspired pattern to full-stack development.
+
+The architecture: I built on the foundation from the original harness with a three-agent system:
+
+Planner: Takes a simple 1-4 sentence prompt and expands it into a full product spec. I prompted it to be ambitious about scope and to stay focused on product context and high level technical design rather than detailed technical implementation. I also asked the planner to find opportunities to weave AI features into the product specs.
+
+Generator: The one-feature-at-a-time approach from the earlier harness worked well for scope management. I applied a similar model here, instructing the generator to work in sprints. Each sprint implemented the app with a React, Vite, FastAPI, and SQLite (later PostgreSQL) stack. It also had git for version control.
+
+Evaluator: Applications from earlier harnesses often looked impressive but still had real bugs when you actually tried to use them. The evaluator used the Playwright MCP to click through the running application the way a user would, testing UI features, API endpoints, and database states. It graded each sprint against both the bugs it had found and a set of criteria covering product depth, functionality, visual design, and code quality. Each criterion had a hard threshold, and if any one fell below it, the sprint failed and the generator got detailed feedback.
+
+Before each sprint, the generator and evaluator negotiated a sprint contract: agreeing on what "done" looked like for that chunk of work before any code was written.
+
+Key architectural decision: Opus 4.5 largely removed "context anxiety" on its own, so I was able to drop context resets from this harness entirely. The agents were run as one continuous session across the whole build, with the Claude Agent SDK's automatic compaction handling context growth along the way.
+
+--- Results ---
+
+The GAN-inspired approach produced noticeably richer applications than the earlier harness. The planner agent's tendency to weave in AI features produced applications with genuinely interesting functionality---live search integrations, AI-powered recommendation systems, and other features that would take real effort to specify upfront.
+
+The sprint contract mechanism reduced ambiguity and disputes between the generator and evaluator. The evaluator's criteria produced consistent feedback that pushed the generator toward more complete implementations, while the hard thresholds ensured the generator couldn't get away with superficial work on individual features.
+
+Applications built with this harness also had fewer critical bugs at the end of multi-hour runs compared to earlier approaches. The Playwright-enabled evaluator caught issues that a static code review would have missed, including state management bugs that only appeared after several user interactions and API integration issues that only surfaced with real data.
+
+--- Looking forward ---
+
+The most important insight from this work is that the shape of the problem determines the shape of the harness. Context anxiety, self-evaluation bias, and coherence degradation are all real failure modes in long-running agentic coding, and each required a different intervention. Context resets addressed anxiety; generator-evaluator separation addressed self-evaluation; sprint contracts addressed coherence at boundaries.
+
+As models improve, some of these interventions will become unnecessary. Claude Opus 4.5's resolution of context anxiety already removed one architectural constraint. The evaluator pattern may become less necessary as models become better at self-critique. But new failure modes will likely emerge as tasks grow more complex, and the design principle---build the harness around the

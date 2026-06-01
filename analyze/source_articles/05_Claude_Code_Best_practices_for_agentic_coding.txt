@@ -1,0 +1,120 @@
+Claude Code: Best practices for agentic coding
+Published: Apr 18, 2025
+Source: https://www.anthropic.com/engineering/claude-code-best-practices
+
+We recently released Claude Code, a command line tool for agentic coding. This post covers tips and tricks that have proven effective for using Claude Code across various codebases, languages, and environments.
+
+Claude Code is an agentic coding assistant that automatically pulls context into prompts. This context gathering consumes time and tokens, but you can optimize it through environment tuning.
+
+Understanding Agentic Coding
+
+At a high level, Claude Code is a pure agent. At Anthropic, "agent" means: some instructions, some powerful tools, and then letting the model run in a loop until it decides it's done. In Claude Code, Claude often operates in a specific feedback loop: gather context -> take action -> verify work -> repeat.
+
+Claude Code uses CLAUDE.md configuration files that document your coding standards, architectural decisions, and project-specific requirements. These files provide persistent context that Claude remembers across sessions.
+
+Best Practices
+
+1. Project Setup and Configuration
+
+Create a CLAUDE.md file in your project directory containing information and guidelines about your codebase that Claude Code can remember across sessions. This transforms a configuration file into a living document. By checking CLAUDE.md into version control, you create a shared team brain that evolves with your project.
+
+2. Workflow Optimization
+
+The "plan, then execute" workflow has proven most effective:
+- Start by having Claude analyze and understand your codebase
+- Let it create a comprehensive plan before coding
+- Review the plan together
+- Execute the implementation
+- Verify and iterate as needed
+
+3. Effective Prompting
+
+Use the word "think" to trigger extended thinking mode, which gives Claude additional computation time to evaluate alternatives more thoroughly. This is particularly useful for complex architectural decisions or when refactoring large codebases.
+
+Be specific in your requests. Instead of "fix the bug", say "fix the authentication bug in the login component where users with special characters in their passwords cannot log in".
+
+4. Context Management
+
+Structure your repository to make Claude "agentic" — i.e., act more like an intelligent assistant who understands your goals, rather than just a code completion tool. This includes:
+- Clear documentation
+- Consistent naming conventions
+- Logical project structure
+- Well-defined interfaces
+
+5. Testing and Validation
+
+Always implement tests alongside code. Claude Code can write comprehensive unit tests, integration tests, and even end-to-end tests. The "test-driven development" approach works particularly well with agentic coding.
+
+6. Code Quality
+
+Prefer functions with clear, descriptive and longer than usual function names over classes. Avoid inheritance and overly clever hacks. Use simple, straightforward code that's easy to understand and maintain.
+
+7. Iterative Development
+
+Start with minimal implementations and gradually add complexity. This approach allows you to:
+- Get early feedback
+- Validate assumptions
+- Reduce risk
+- Maintain momentum
+
+8. Tool Usage
+
+Claude Code comes with built-in tools for file operations, shell commands, git operations, and more. Use these tools effectively:
+- Let Claude handle routine tasks
+- Focus on high-level architecture and decision making
+- Trust but verify Claude's work
+
+Advanced Techniques
+
+1. Custom Tools and Commands
+
+You can extend Claude Code with custom tools and commands tailored to your specific needs. This includes:
+- Project-specific scripts
+- Custom validation tools
+- Specialized formatting utilities
+- Integration with external services
+
+2. Multi-file Operations
+
+Claude Code excels at operations that span multiple files:
+- Refactoring across entire codebases
+- Updating imports and dependencies
+- Consistent style changes
+- Architectural migrations
+
+3. Code Review Process
+
+Use Claude Code as a code review partner:
+- Have it review its own code first
+- Look for potential issues and improvements
+- Consider edge cases and error handling
+- Validate against coding standards
+
+Common Pitfalls to Avoid
+
+1. Don't treat Claude Code as just a faster autocomplete. It's designed for agentic, autonomous work.
+
+2. Don't skip the planning phase. Taking time to plan ahead saves time in the long run.
+
+3. Don't accept Claude's first solution without question. Review, question, and iterate.
+
+4. Don't forget to set up proper permissions and security controls, especially when working with sensitive code.
+
+5. Don't ignore context limits. Be mindful of token usage and context window limitations.
+
+Team Collaboration
+
+When working in a team:
+- Share CLAUDE.md files across the team
+- Establish consistent coding standards
+- Use git branches for experimental features
+- Document decisions and trade-offs
+- Regular updates and sync on best practices
+
+Conclusion
+
+Claude Code represents a new paradigm in software development where AI acts as a true coding partner rather than just a tool. By following these best practices, you can maximize the benefits of agentic coding and transform your development workflow.
+
+Remember: the goal isn't just to code faster, but to code better. Claude Code helps you focus on the important aspects of software development—architecture, design, and problem solving—while handling the routine implementation details.
+
+The future of coding is agentic, and with tools like Claude Code, that future is here.

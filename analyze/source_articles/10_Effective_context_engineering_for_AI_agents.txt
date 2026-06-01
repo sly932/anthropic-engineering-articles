@@ -1,0 +1,115 @@
+标题: Effective context engineering for AI agents
+日期: PublishedSep 29, 2025
+URL: https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+字数: 2261
+
+内容:
+After a few years of prompt engineering being the focus of attention in applied AI, a new term has come to prominence:context engineering. Building with language models is becoming less about finding the right words and phrases for your prompts, and more about answering the broader question of "what configuration of context is most likely to generate our model's desired behavior?"
+
+Contextrefers to the set of tokens included when sampling from a large-language model (LLM). Theengineeringproblem at hand is optimizing the utility of those tokens against the inherent constraints of LLMs in order to consistently achieve a desired outcome. Effectively wrangling LLMs often requiresthinking in context— in other words: considering the holistic state available to the LLM at any given time and what potential behaviors that state might yield.
+
+In this post, we'll explore the emerging art of context engineering and offer a refined mental model for building steerable, effective agents.
+
+## Context engineering vs. prompt engineering
+
+At Anthropic, we view context engineering as the natural progression of prompt engineering. Prompt engineering refers to methods for writing and organizing LLM instructions for optimal outcomes (seeour docsfor an overview and useful prompt engineering strategies).Context engineeringrefers to the set of strategies for curating and maintaining the optimal set of tokens (information) during LLM inference, including all the other information that may land there outside of the prompts.
+
+In the early days of engineering with LLMs, prompting was the biggest component of AI engineering work, as the majority of use cases outside of everyday chat interactions required prompts optimized for one-shot classification or text generation tasks. As the term implies, the primary focus of prompt engineering is how to write effective prompts, particularly system prompts. However, as we move towards engineering more capable agents that operate over multiple turns of inference and longer time horizons, we need strategies for managing the entire context state (system instructions, tools,Model Context Protocol(MCP), external data, message history, etc).
+
+An agent running in a loop generates more and more data thatcouldbe relevant for the next turn of inference, and this information must be cyclically refined. Context engineering is theart and scienceof curating what will go into the limited context window from that constantly evolving universe of possible information.
+
+## Why context engineering is important to building capable agents
+
+Despite their speed and ability to manage larger and larger volumes of data, we've observed that LLMs, like humans, lose focus or experience confusion at a certain point. Studies on needle-in-a-haystackstyle benchmarking have uncovered the concept ofcontext rot: as the number of tokens in the context window increases, the model's ability to accurately recall information from that context decreases.
+
+While some models exhibit more gentle degradation than others, this characteristic emerges across all models. Context, therefore, must be treated as a finite resource with diminishing marginal returns. Like humans, who havelimited working memory capacity, LLMs have an "attention budget" that they draw on when parsing large volumes of context. Every new token introduced depletes this budget by some amount, increasing the need to carefully curate the tokens available to the LLM.
+
+This attention scarcity stems from architectural constraints of LLMs. LLMs are based on thetransformer architecture, which enables every token toattend to every other tokenacross the entire context. This results in n² pairwise relationships for n tokens.
+
+As its context length increases, a model's ability to capture these pairwise relationships gets stretched thin, creating a natural tension between context size and attention focus. Additionally, models develop their attention patterns from training data distributions where shorter sequences are typically more common than longer ones. This means models have less experience with, and fewer specialized parameters for, context-wide dependencies.
+
+Techniques likeposition encoding interpolationallow models to handle longer sequences by adapting them to the originally trained smaller context, though with some degradation in token position understanding. These factors create a performance gradient rather than a hard cliff: models remain highly capable at longer contexts but may show reduced precision for information retrieval and long-range reasoning compared to their performance on shorter contexts.
+
+These realities mean that thoughtful context engineering is essential for building capable agents.
+
+## The anatomy of effective context
+
+Given that LLMs are constrained by a finite attention budget,goodcontext engineering means finding thesmallestpossibleset of high-signal tokens that maximize the likelihood of some desired outcome. Implementing this practice is much easier said than done, but in the following section, we outline what this guiding principle means in practice across the different components of context.
+
+System promptsshould be extremely clear and use simple, direct language that presents ideas at theright altitudefor the agent. The right altitude is the Goldilocks zone between two common failure modes. At one extreme, we see engineers hardcoding complex, brittle logic in their prompts to elicit exact agentic behavior. This approach creates fragility and increases maintenance complexity over time. At the other extreme, engineers sometimes provide vague, high-level guidance that fails to give the LLM concrete signals for desired outputs or falsely assumes shared context. The optimal altitude strikes a balance: specific enough to guide behavior effectively, yet flexible enough to provide the model with strong heuristics to guide behavior.
+
+We recommend organizing prompts into distinct sections (like<background_information>,<instructions>,## Tool guidance,## Output description, etc) and using techniques like XML tagging or Markdown headers to delineate these sections, although the exact formatting of prompts is likely becoming less important as models become more capable.
+
+Regardless of how you decide to structure your system prompt, you should be striving for the minimal set of information that fully outlines your expected behavior. (Note that minimal does not necessarily mean short; you still need to give the agent sufficient information up front to ensure it adheres to the desired behavior.) It's best to start by testing a minimal prompt with the best model available to see how it performs on your task, and then add clear instructions and examples to improve performance based on failure modes found during initial testing.
+
+Toolsallow agents to operate with their environment and pull in new, additional context as they work. Because tools define the contract between agents and their information/action space, it's extremely important that tools promote efficiency, both by returning information that is token efficient and by encouraging efficient agent behaviors.
+
+InWriting tools for AI agents – with AI agents, we discussed building tools that are well understood by LLMs and have minimal overlap in functionality. Similar to the functions of a well-designed codebase, tools should be self-contained, robust to error, and extremely clear with respect to their intended use. Input parameters should similarly be descriptive, unambiguous, and play to the inherent strengths of the model.
+
+One of the most common failure modes we see is bloated tool sets that cover too much functionality or lead to ambiguous decision points about which tool to use. If a human engineer can't definitively say which tool should be used in a given situation, an AI agent can't be expected to do better. As we'll discuss later, curating a minimal viable set of tools for the agent can also lead to more reliable maintenance and pruning of context over long interactions.
+
+Providing examples, otherwise known as few-shot prompting, is a well known best practice that we continue to strongly advise. However, teams will often stuff a laundry list of edge cases into a prompt in an试图 articulate every possible rule the LLM should follow for a particular task. We do not recommend this. Instead, we recommend working to curate a set of diverse, canonical examples that effectively portray the expected behavior of the agent. For an LLM, examples are the "pictures" worth a thousand words.
+
+Our overall guidance across the different components of context (system prompts,tools,examples,message history, etc) is to be thoughtful and keep your context informative, yet tight. Now let's dive into dynamically retrieving context at runtime.
+
+## Context retrieval and agentic search
+
+InBuilding effective AI agents, we highlighted the differences between LLM-based workflows and agents. Since we wrote that post, we've gravitated towards asimple definitionfor agents: LLMs autonomously using tools in a loop.
+
+Working alongside our customers, we've seen the field converging on this simple paradigm. As the underlying models become more capable, the level of autonomy of agents can scale: smarter models allow agents to independently navigate nuanced problem spaces and recover from errors.
+
+We're now seeing a shift in how engineers think about designing agents. Instead of pre-loading all possible context upfront, there's a growing trend towardscontext retrieval: dynamically pulling in relevant information as needed during execution. This approach is more efficient and allows agents to operate with larger knowledge bases without overwhelming the context window.
+
+The key insight is that agents need to be able to determine what information is relevant at any given moment. This requires a combination of semantic search capabilities and the ability to understand the current task context to prioritize information needs.
+
+One promising approach we're exploring isagentic search, where the agent itself determines what information to search for and when. Rather than relying on pre-programmed retrieval rules, the agent uses its understanding of the task to actively seek out relevant context. This creates a more flexible and adaptive system that can handle novel situations.
+
+For example, an agent helping with customer support might recognize that it needs product documentation when a customer asks a technical question, but might pull up customer history when handling a billing inquiry. The agent's ability to recognize these information needs and trigger appropriate searches is a form of context engineering in itself.
+
+## Context management strategies
+
+As agents operate over longer periods and handle more complex tasks, effective context management becomes critical. Here are several strategies we've found effective:
+
+Sliding windows: For long-running interactions, maintain a sliding window of the most relevant context. This might include recent messages, key decisions made, and important state information. Older, less relevant information can be compressed or moved to long-term memory storage.
+
+Context compression: When context limits are approached, use summarization techniques to compress older information. This preserves key insights while reducing token usage. Some teams are experimenting with having LLMs generate context summaries that capture the essence of longer interactions.
+
+Selective retention: Implement smart filtering to determine which information should be kept in active context versus what can be archived. This might involve tracking which pieces of information are frequently referenced or which decisions have ongoing relevance.
+
+Dynamic prioritization: Not all context is created equal. Develop systems that can prioritize information based on its current relevance to the task. This might involve reordering context or temporarily archiving less critical information.
+
+External memory systems: For very long-term interactions, consider implementing external memory systems where agents can store and retrieve information as needed. The Model Context Protocol (MCP) provides one approach to this challenge.
+
+## Best practices and pitfalls
+
+Based on our experience building and deploying agents, here are some key best practices and common pitfalls to avoid:
+
+Do start simple: Begin with minimal context and add complexity only as needed. Many teams over-engineer their initial context setup, making it difficult to debug issues later.
+
+Don't assume more context is always better: Remember the concept of context rot. Sometimes, additional context can actually degrade performance by introducing noise or diluting focus.
+
+Do measure context effectiveness: Track how different context configurations affect agent performance. This might include metrics on task completion, accuracy, or user satisfaction.
+
+Don't neglect context versioning: As you iterate on your agent's context configuration, maintain version control. This makes it easier to revert changes and understand what's driving performance differences.
+
+Do consider the agent's lifecycle: Different stages of an interaction might require different context strategies. Early stages might benefit from more expansive context, while later stages might focus on recent information.
+
+Don't forget about human in the loop: Sometimes, the most effective context management involves human intervention. Design systems that can recognize when human input might be beneficial.
+
+## Looking ahead
+
+As models continue to improve and context windows expand, some might think that context engineering will become less important. We believe the opposite is true. As models become more capable, they'll be able to handle more complex tasks that require even more sophisticated context management.
+
+We're already seeing early attempts at automated context engineering, where models themselves help optimize context configuration. While promising, we believe human insight and domain expertise will remain crucial for effective context engineering.
+
+We're also excited about developments in model architectures that might address some of the fundamental limitations discussed here. Advances in attention mechanisms and memory systems could fundamentally change how we think about context engineering.
+
+## Conclusion
+
+Context engineering is emerging as a critical discipline for building effective AI agents. It represents a shift from focusing solely on prompt crafting to a more holistic approach of managing the entire information ecosystem that agents operate within.
+
+The key principles—treating context as a finite resource, finding the optimal signal-to-noise ratio, and dynamically managing information needs—will become increasingly important as we build more sophisticated agents.
+
+By mastering context engineering, developers can build agents that are not only more capable but also more reliable, efficient, and maintainable. As the field continues to evolve, we expect context engineering to become an established best practice in AI development.
+
+Remember: effective context engineering isn't about having the most context—it's about having the right context.

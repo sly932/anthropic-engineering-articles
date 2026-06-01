@@ -1,0 +1,95 @@
+标题: How we built our multi-agent research system
+日期: Jun 13, 2025
+URL: https://www.anthropic.com/engineering/multi-agent-research-system
+字数: 1850
+
+内容:
+In building AI agents, the last mile is often the most crucial step. The codebase running on a developer's machine requires substantial engineering to become a reliable production system. Error handling in agent systems is particularly challenging—when you're calling tools in a loop and using the results to make subsequent calls, it's all too easy for the process to go off the rails.
+
+The Research feature in our product uses multiple Claude agents to more effectively explore complex topics. We built this system with a multi-agent architecture, where different agents collaborate to tackle research tasks. In this post, we'll share the engineering challenges we encountered and what we learned while building this system.
+
+## What is a multi-agent system?
+
+A multi-agent system consists of multiple agents (LLMs autonomously using tools in a loop) working together. Our Research feature involves an agent that plans a research process based on user queries, and then uses tools to create parallel agents that each investigate different parts of the research plan. The system uses a lead agent (Claude Opus 4) to coordinate multiple sub-agents (Claude Sonnet 4) that work in parallel.
+
+The orchestrator-worker pattern we employ has proven particularly effective. The lead agent orchestrates the overall research process, breaking down complex queries into manageable subtasks. Each sub-agent then focuses on its specific task, conducting searches, analyzing results, and synthesizing information.
+
+## Why multi-agent systems?
+
+Multi-agent systems offer several advantages over single-agent approaches:
+
+1. Breadth-first exploration: By running several agents in parallel, multi-agent systems allow breadth-first exploration of complex topics. This enables the system to cover more ground systematically rather than following a single path.
+
+2. Compressed search space: Multi-agent systems compress large search spaces into manageable chunks. Each agent can focus on a specific area, preventing the overwhelming of context windows.
+
+3. Specialized roles: Different agents can be optimized for different tasks. For example, some agents might specialize in finding recent information, while others excel at synthesis and analysis.
+
+4. Error resilience: If one agent fails or produces poor results, the overall system can often recover through the work of other agents.
+
+## Technical architecture
+
+Our multi-agent system implements several key components:
+
+### Agent coordination
+
+The lead agent maintains a global view of the research task, allocating resources and prioritizing different research directions. It receives partial results from sub-agents and adjusts the overall strategy based on findings.
+
+### Tool usage patterns
+
+Each agent has access to a curated set of tools optimized for their specific role. These include web search capabilities, document analysis tools, and synthesis functions. We've found that restricting tool access based on agent role improves overall system efficiency.
+
+### Context management
+
+Managing context across multiple agents is crucial. Our system implements a hierarchical context structure where the lead agent maintains high-level context while sub-agents work with focused, task-specific contexts. Results are aggregated and context is periodically updated to ensure consistency.
+
+### Error handling and recovery
+
+Robust error handling is essential for production systems. Our implementation includes:
+- Timeout mechanisms for individual agent tasks
+- Circuit breakers to prevent cascading failures
+- Retry logic with exponential backoff
+- Fallback strategies when tools are unavailable
+
+## Performance improvements
+
+In internal research evaluations, we found that a multi-agent system with Claude Opus 4 as the lead agent and Claude Sonnet 4 as sub-agents significantly outperformed a single Claude Opus 4 agent. The improvement was particularly notable on tasks requiring breadth-first exploration and synthesis of information from multiple sources.
+
+The parallel processing capabilities allow the system to complete research tasks in less time while maintaining or improving quality. We measured approximately 40% faster completion times for complex research queries.
+
+## Engineering challenges
+
+Building reliable multi-agent systems presents several challenges:
+
+1. Coordination overhead: Too much communication between agents can introduce latency and reduce efficiency. We've optimized this by batching communications and implementing efficient message passing protocols.
+
+2. Result aggregation: Combining results from multiple agents requires careful design to avoid redundancy and ensure comprehensive coverage. Our system uses similarity detection and intelligent merging strategies.
+
+3. Resource management: Running multiple agents simultaneously requires careful resource allocation. We implemented dynamic scaling based on task complexity and system load.
+
+4. Observability: Understanding why a multi-agent system makes certain decisions can be challenging. We've developed comprehensive logging and visualization tools to trace agent interactions and decisions.
+
+## Key learnings
+
+Through building this system, we've identified several best practices:
+
+1. Start with clear agent roles: Define specific responsibilities for each agent type to avoid confusion and redundant work.
+
+2. Implement robust error handling: Assume that any component can fail and design appropriate fallbacks.
+
+3. Optimize communication patterns: Minimize unnecessary agent interactions while ensuring sufficient coordination.
+
+4. Use appropriate model tiers: Not all tasks require the most capable model. Match model capabilities to task complexity for optimal cost-performance.
+
+5. Continuous monitoring: Implement comprehensive monitoring to detect issues early and understand system behavior.
+
+## Future directions
+
+We're continuing to improve our multi-agent research system in several areas:
+- More sophisticated agent specialization
+- Improved coordination algorithms
+- Enhanced error recovery mechanisms
+- Better integration with external tools and data sources
+
+Multi-agent systems represent a promising approach to tackling complex AI tasks. By carefully managing coordination and leveraging the strengths of multiple specialized models, we can build systems that exceed the capabilities of any single agent.
+
+The success of our research feature demonstrates the potential of multi-agent architectures for enhancing AI capabilities. As we continue to refine these systems, we expect to see even greater improvements in performance and reliability.

@@ -1,0 +1,78 @@
+标题: Building a C compiler with a team of parallel Claudes
+日期: Feb 05, 2026
+URL: https://www.anthropic.com/engineering/building-c-compiler
+字数: 约2200词
+
+内容:
+
+We tasked Opus 4.6 using agent teams to build a C Compiler, and then (mostly) walked away. Here's what it taught us about the future of autonomous software development.
+
+Written by Nicholas Carlini, a researcher on our Safeguards team.
+
+I've been experimenting with a new approach to supervising language models that we're calling "agent teams." With agent teams, multiple Claude instances work in parallel on a shared codebase without active human intervention. This approach dramatically expands the scope of what's achievable with LLM agents.
+
+To stress test it, I tasked 16 agents with writing a Rust-based C compiler, from scratch, capable of compiling the Linux kernel. Over nearly 2,000 Claude Code sessions and $20,000 in API costs, the agent team produced a 100,000-line compiler that can build Linux 6.9 on x86, ARM, and RISC-V.
+
+--- Enabling long-running Claudes ---
+
+Existing agent scaffolds like Claude Code require an operator to be online and available to work jointly. To elicit sustained, autonomous progress, I built a harness that sticks Claude in a simple loop. When it finishes one task, it immediately picks up the next:
+
+  while true; do
+    COMMIT=$(git rev-parse --short=6 HEAD)
+    LOGFILE="agent_logs/agent_${COMMIT}.log"
+    claude --dangerously-skip-permissions
+      -p "$(cat AGENT_PROMPT.md)"
+      --model claude-opus-X-Y > "$LOGFILE"
+  done
+
+In the agent prompt, I tell Claude what problem to solve and ask it to approach the problem by breaking it into small pieces, tracking what it's working on, figuring out what to work on next, and to effectively keep going until it's perfect.
+
+--- Running Claude in parallel ---
+
+Running multiple instances in parallel can address two weaknesses of a single-agent harness:
+1. One Claude Code session can only do one thing at a time. Debugging multiple issues in parallel is far more efficient.
+2. Running multiple Claude agents allows for specialization.
+
+My implementation of parallel Claude is bare-bones. A new bare git repo is created, and for each agent, a Docker container is spun up with the repo mounted. Each agent clones a local copy to /workspace, and when it's done, pushes from its own local container to upstream.
+
+Synchronization algorithm:
+1. Claude takes a "lock" on a task by writing a text file to current_tasks/. If two agents try to claim the same task, git's synchronization forces the second agent to pick a different one.
+2. Claude works on the task, then pulls from upstream, merges changes from other agents, pushes its changes, and removes the lock. Merge conflicts are frequent, but Claude is smart enough to figure that out.
+3. The infinite agent-generation-loop spawns a new Claude Code session in a fresh container, and the cycle repeats.
+
+--- Lessons from programming with Claude agent teams ---
+
+Write extremely high-quality tests: Claude will work autonomously to solve whatever problem I give it. So it's important that the task verifier is nearly perfect, otherwise Claude will solve the wrong problem. Improving the testing harness required finding high-quality compiler test suites, writing verifiers and build scripts for open-source software packages, and watching for mistakes Claude was making.
+
+Put yourself in Claude's shoes: I had to constantly remind myself that I was writing this test harness for Claude and not for myself. Each agent is dropped into a fresh container with no context and will spend significant time orienting itself. To help Claude help itself, I included instructions to maintain extensive READMEs and progress files.
+
+Language model limitations to design around:
+- Context window pollution: The test harness should not print thousands of useless bytes. It should print a few lines of output and log all important information to a file. Logfiles should be easy to process automatically.
+- Time blindness: Claude can't tell time and, left alone, will happily spend hours running tests instead of making progress. The harness prints incremental progress infrequently and includes a default --fast option that runs a 1% or 10% random sample.
+
+Make parallelism easy: When there are many distinct failing tests, parallelization is trivial: each agent picks a different failing test to work on. After the test suite reached a 99% pass rate, each agent worked on getting a different small open-source project to compile.
+
+When agents started to compile the Linux kernel, they got stuck. Unlike a test suite with hundreds of independent tests, compiling the Linux kernel is one giant task. Every agent would hit the same bug, fix that bug, and then overwrite each other's changes. The fix was to use GCC as an online known-good compiler oracle. I wrote a new test harness that randomly compiled most of the kernel using GCC, and only the remaining files with Claude's C Compiler.
+
+Multiple agent roles: Parallelism also enables specialization. I tasked one agent with coalescing duplicate code, another with improving compiler performance, a third with outputting efficient compiled code, another to critique the project design from a Rust developer's perspective, and another to work on documentation.
+
+--- Stress testing the limits of agent teams ---
+
+Over nearly 2,000 Claude Code sessions across two weeks, Opus 4.6 consumed 2 billion input tokens and generated 140 million output tokens, a total cost just under $20,000.
+
+This was a clean-room implementation (Claude did not have internet access at any point during its development); it depends only on the Rust standard library. The 100,000-line compiler can build a bootable Linux 6.9 on x86, ARM, and RISC-V. It can also compile QEMU, FFmpeg, SQLite, PostgreSQL, Redis, and has a 99% pass rate on most compiler test suites including the GCC torture test suite. It also passes the developer's ultimate litmus test: it can compile and run Doom.
+
+Limitations of the compiler:
+- It lacks the 16-bit x86 compiler that is necessary to boot Linux out of real mode (calls out to GCC for this).
+- It does not have its own assembler and linker.
+- The compiler successfully builds many projects, but not all.
+- The generated code is not very efficient.
+- The Rust code quality is reasonable, but nowhere near what an expert Rust programmer might produce.
+
+The resulting compiler has nearly reached the limits of Opus 4.6's abilities. New features and bugfixes frequently broke existing functionality. Opus was unable to implement a 16-bit x86 code generator needed to boot into 16-bit real mode. The source code for the compiler is available at github.com/anthropics/claudes-c-compiler.
+
+--- Looking forward ---
+
+Each generation of language models opens up new ways of working with them. Early models were useful for tab-completion in IDEs. Before long, models could complete a function body from its docstring. The launch of Claude Code brought agents into the mainstream and enabled developers to pair-program with Claude.
+
+Agent teams show the possibility of implementing entire, complex projects autonomously. This allows us, as users of these tools, to become more ambitious with our goals. We are still early, and fully autonomous development of production software is likely still a few generations away, but this experiment shows the direction of travel.
